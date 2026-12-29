@@ -1,0 +1,5 @@
+*.csv
+*.spass
+.DS_Store
+__pycache__/
+.env
