@@ -1,17 +1,32 @@
 # Apple Passwords to Samsung Pass
 
-**macOS · v1.1 · 中文界面**
+**macOS · v1.2 · 中文界面**
 
 Convert an Apple Passwords CSV directly into an encrypted Samsung Pass v34 file on your Mac. Includes domain deduplication, optional login aliases, notes and TOTP. No network access or pip packages required.
 
-**[下载 Mac 版 v1.1](./Apple-to-Samsung-Pass-v1.1.zip?raw=true)**　·　[查看 Python 源码](./Apple密码转SamsungPass.command)
+**[下载 Mac 版 v1.2](./Apple-to-Samsung-Pass-v1.2.zip?raw=true)**　·　[查看 Python 源码](./Apple密码转SamsungPass.command)
 
 解压后双击 `Apple密码转SamsungPass.command`，选择 Apple「密码」导出的原始 CSV，预览后按提示设置文件密码。建议使用上面的 ZIP，它保留了脚本的执行权限。
 
+[旧版 v1.1](./Apple-to-Samsung-Pass-v1.1.zip?raw=true) · [仅合并 CSV 的独立工具 v1.2](./Apple-Passwords-CSV-v1.2.zip?raw=true)（生成明文 CSV）
+
 > 本项目为独立工具，与 Apple 或 Samsung 无隶属关系。请先备份手机数据。**不要将 CSV、.spass、验证码二维码或含私人信息的截图上传到 GitHub 或 Issues。**
 
+## 1.2 登录网址补齐
 
-把 Apple「密码」导出的 CSV 直接转换为加密的 Samsung Pass v34 `.spass` 文件。只处理网页登录信息，在 Mac 上离线运行。双击的 `Apple密码转SamsungPass.command` 是独立的 Python 脚本，已内置域名规则。无需安装 pip 包，也不需要旧版合并工具或测试文件。
+默认开启。先看预览中各主机的新增条数，输入 `2` 可以改为只合并。新增条目只复制用户名与密码，备注和 OTP 留在原条目。补齐是独立副本，修改密码后要分别更新。仅用于直接使用同一密码的账户，不会将 Google 或 Apple 登录凭据转换为第三方密码。
+
+| 识别来源举例 | 补齐的登录入口 |
+|---|---|
+| [OpenAI](https://help.openai.com/en/articles/4936828-resetting-or-changing-your-chatgpt-password) 的 ChatGPT、旧 chat.openai.com、platform.openai.com、官网及认证页 | chatgpt.com、openai.com、auth.openai.com |
+| [Google](https://support.google.com/accounts/answer/76194) 的 mail.google.com、Gmail、YouTube | accounts.google.com |
+| [Trello](https://support.atlassian.com/trello/docs/changing-an-email-address/) | id.atlassian.com |
+| [Mozilla 附加组件](https://support.mozilla.org/en-US/kb/access-your-add-ons-firefox-accounts) | accounts.firefox.com |
+| [Spotify](https://accounts.spotify.com/) 的官网及 open.spotify.com | accounts.spotify.com |
+| [Microsoft 个人账户](https://support.microsoft.com/en-us/accounts-billing/manage/how-to-sign-in-to-a-microsoft-account) 新增 Xbox、onedrive.live.com | login.live.com、login.microsoftonline.com、account.microsoft.com |
+| [Apple Music 网页版](https://support.apple.com/en-euro/guide/music-web/apdm8de77edb/web) | 沿用 Apple 规则，补缺少的根域，如 www.icloud.com |
+
+表中前五类按完整主机去重，已识别的不同入口不会互相吞掉。只有 chatgpt.com 时新增两条；三个入口已齐时不再添加。platform.openai.com 可以作为来源，不会给每个人都增加开发者平台记录。其余 Steam、小米、Proton、MyDisney、X 和 Wikimedia 沿用原规则。运行 `--list-aliases` 查看全部来源与目标。仅 HTTPS 或无协议标准端口的精确名单主机可触发补齐。同服务同账号的密码或 OTP 冲突时不补齐。一个原有但未识别的子域名也可能阻止该根域的补齐。
 
 ## 第一次使用
 
@@ -54,7 +69,7 @@ Convert an Apple Passwords CSV directly into an encrypted Samsung Pass v34 file 
 - 例如 `https://account.aa.co.nz/` 与 `https://practicetest.aa.co.nz/` 在账号密码一致时合成 `https://aa.co.nz/`。同一注册域下已知的登录入口优先使用登录主机。IP、内网主机和未知后缀可独立保存，不推测根域。
 - 合并、新增及缺少协议的网址默认使用 HTTPS，单独一条原本带协议的网址保留原协议，包括 HTTP。
 - 合并时将不同的自定义标题用 ` / ` 连接。不同的非空备注按原顺序保留，重复备注只留一次，之间隔一个空行。写入 Samsung Pass 的 `credential_memo` 字段。
-- 默认沿用 Microsoft、Apple、Google、OpenAI、Steam、小米、Proton、MyDisney、X 和 Wikimedia 的完整主机名规则。已有相同用户名的目标根域不重复补充。只从原记录补齐，不根据邮箱后缀或相似域名推断。微软组织或通用入口不会自行扩展到个人 `login.live.com`。
+- 支持 13 类服务。除下述按主机匹配的服务，其余按目标根域名检查已有账号。只从原记录补齐，不根据邮箱后缀或相似域名推断。微软组织或通用入口不会自行扩展到个人 `login.live.com`。
 - 例如原来只有 `login.live.com` 时，可以额外生成 `login.microsoftonline.com` 和 `account.microsoft.com` 的独立登录记录。自动增加的登录记录仅复制用户名和密码，**不复制备注或 OTP**。如果原 CSV 本来就在不同根域保存了同一个 OTP，则按原登录分别保留，并在预览中提示。
 - 每条记录独立可见，`root_id`、`parent_id` 留空。更改密码后请同步检查其他独立记录。相同网站和用户名对应不同密码或不同 OTP 的情况，需留意手机的重复处理提示。
 
@@ -63,7 +78,7 @@ Convert an Apple Passwords CSV directly into an encrypted Samsung Pass v34 file 
 读取 [Key URI 格式](https://github.com/google/google-authenticator/wiki/Key-Uri-Format) 的 `otpauth://totp/…` 链接。解析标签、服务名和 Base32 密钥，写入手机实测的六字段 JSON。只读取配置，不生成或记录实时验证码。链接缺少服务名时使用标签前缀或最终主机名，缺少账户名时用用户名，用户名也为空时用主机名。
 
 - **默认模式**使用已在本次手机单条样本中验证的 SHA1、6 位、30 秒 TOTP。未指定参数时按这些默认值处理。不会把其他算法或周期强制改成这一组。
-- **附加参数** `uuid` 可以和 `secret` 同时存在。1.1 版不把 `uuid` 写入三星的六字段配置或备注。它不参与[标准 TOTP 的计算](https://www.rfc-editor.org/rfc/rfc6238#section-4.2)。仍然检查密钥、标签、重复参数、算法、位数与周期。其他未知参数仍会触发提示。导入后请与原设备连续核对两个周期。
+- **附加参数** `uuid` 可以和 `secret` 同时存在。自 1.1 版起不把 `uuid` 写入三星的六字段配置或备注。它不参与[标准 TOTP 的计算](https://www.rfc-editor.org/rfc/rfc6238#section-4.2)。仍然检查密钥、标签、重复参数、算法、位数与周期。其他未知参数仍会触发提示。导入后请与原设备连续核对两个周期。
 - **扩展模式**可在出现相应提示时输入 `E` 切换，或用 `--extended-totp`。可按原参数写入 SHA256、SHA512、8 位或不同正整数周期。只做过文件结构测试，未验证手机接受这些设置。鉴于早期不兼容的 OTP 写法曾使手机导出失败，扩展参数建议在独立测试库验证后再使用。
 - 基于计数器的 HOTP、裸密钥、损坏的链接和不明参数不会当作标准 TOTP 导入。工具只处理 CSV 中已有的信息，不迁移通行密钥、银行卡或没有网址的应用专用登录。
 

@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Apple 密码 → Samsung Pass · 本机转换器 1.1 · macOS / Python 3.9+
+"""Apple 密码 → Samsung Pass · 本机转换器 1.2 · macOS / Python 3.9+
 双击运行，或在终端使用 --help。内置域名规则，不需要 pip。
 导入格式以本次手机实测的 v34、OTP8 样本为准。
 参考 https://github.com/VictorLavalle/spass-tools/blob/main/docs/FORMAT.md
@@ -57,7 +57,7 @@ class LoginRule(NamedTuple):
 # https://support.microsoft.com/zh-cn/accounts-billing/manage/how-to-sign-in-to-a-microsoft-account
 MS_PERSONAL = LoginRule(
     "Microsoft",
-    ("login.live.com", "live.com", "account.live.com", "outlook.live.com",
+    ("login.live.com", "live.com", "account.live.com", "outlook.live.com", "onedrive.live.com", "xbox.com", "www.xbox.com",
      "account.microsoft.com", "outlook.com", "www.outlook.com", "hotmail.com", "www.hotmail.com"),
     ("login.live.com", "login.microsoftonline.com", "account.microsoft.com"),
 )
@@ -71,17 +71,26 @@ LOGIN_RULES = (
     MS_PERSONAL, MS_SHARED,
     # https://support.apple.com/zh-cn/111001
     LoginRule("Apple", ("apple.com", "account.apple.com", "appleid.apple.com",
-                        "idmsa.apple.com", "icloud.com", "www.icloud.com"),
+                        "idmsa.apple.com", "music.apple.com", "icloud.com", "www.icloud.com"),
               ("account.apple.com", "www.icloud.com")),
     # https://support.google.com/youtube/answer/1722060
     # https://support.google.com/accounts/answer/7299973
-    LoginRule("Google", ("gmail.com", "www.gmail.com", "youtube.com", "www.youtube.com",
+    LoginRule("Google", ("gmail.com", "www.gmail.com", "mail.google.com", "youtube.com", "www.youtube.com",
                          "m.youtube.com", "accounts.youtube.com", "accounts.google.com"),
               ("accounts.google.com",)),
     # https://help.openai.com/en/articles/4936828-resetting-or-changing-your-chatgpt-password
     LoginRule("OpenAI", ("auth.openai.com", "chat.openai.com", "openai.com",
-                         "chatgpt.com", "www.chatgpt.com"),
-              ("auth.openai.com", "chatgpt.com")),
+                         "chatgpt.com", "www.chatgpt.com", "www.openai.com", "platform.openai.com"),
+              ("auth.openai.com", "chatgpt.com", "openai.com")),
+    # https://support.atlassian.com/trello/docs/changing-an-email-address/
+    LoginRule("Atlassian", ("trello.com", "www.trello.com", "id.atlassian.com"),
+              ("id.atlassian.com",)),
+    # https://support.mozilla.org/en-US/kb/access-your-add-ons-firefox-accounts
+    LoginRule("Mozilla", ("addons.mozilla.org", "accounts.firefox.com"),
+              ("accounts.firefox.com",)),
+    # https://accounts.spotify.com/
+    LoginRule("Spotify", ("open.spotify.com", "www.spotify.com", "spotify.com", "accounts.spotify.com"),
+              ("accounts.spotify.com",)),
     # https://help.steampowered.com/en/wizard/HelpWithAccountStolen
     LoginRule("Steam", ("store.steampowered.com", "help.steampowered.com", "steampowered.com",
                         "www.steampowered.com", "steamcommunity.com", "www.steamcommunity.com"),
@@ -106,6 +115,8 @@ LOGIN_RULES = (
                             "en.wikipedia.org", "commons.wikimedia.org", "auth.wikimedia.org"),
               ("auth.wikimedia.org",)),
 )
+# 这些服务需要按登录主机检查覆盖，其他规则沿用根域去重。
+EXACT_TARGETS = {"OpenAI", "Spotify", "Google", "Mozilla", "Atlassian"}
 SOURCE_RULES = {host: rule for rule in LOGIN_RULES for host in rule.sources}
 
 
@@ -127,9 +138,9 @@ def login_rule(host, url):
 
 
 def show_rules():
-    print("只匹配下列完整主机名。每个账户在每个目标根域名下最多补一条。")
+    print("只匹配下列完整主机名。默认按根域去重。标有 * 的服务按目标主机补齐。")
     for rule in LOGIN_RULES:
-        label = rule.name
+        label = rule.name + (" *" if rule.name in EXACT_TARGETS else "")
         if rule is MS_PERSONAL:
             label += " 个人（含微软通用登录主机的 /consumers/ 路径）"
         elif rule is MS_SHARED:
@@ -247,6 +258,8 @@ def output_address(host, https):
 
 def merged_address(sites, https, original):
     root = sites[0].root
+    if sites[0].rule and sites[0].rule.name in EXACT_TARGETS and all(s.host == sites[0].host for s in sites):
+        return output_address(sites[0].host, https)
     # 对已核实的服务优先保留同一注册域下的登录主机，其他网站只留根域。
     for site in sites:
         if site.rule:
@@ -290,15 +303,24 @@ def merge_group(group, sites, cols, https):
     return result
 
 
-def add_logins(rows, sites, cols, blocked, https):
+def add_logins(rows, sites, cols, blocked, https, retained):
     """只从原始记录生成补充项。新条目不复制验证码、备注或未知字段。"""
+    # 原始来源决定补齐资格，合并后的实际主机决定还缺哪些入口。
+    hosts = set()
+    for row in retained:
+        site = parse_site(row[cols["URL"]])
+        if site:
+            hosts.add((site.host, row[cols["Username"]]))
     occupied = set()
+    untrusted = set()
     by_account = defaultdict(list)
     for i, (row, site) in enumerate(zip(rows, sites)):
         if not site:
             continue
         user = row[cols["Username"]]
         occupied.add((site.root, user))
+        if not site.rule or not row[cols["Password"]] or i in blocked:
+            untrusted.add((site.root, user))
         if site.rule and user.strip() and row[cols["Password"]]:
             by_account[site.rule.name, user].append(i)
 
@@ -319,7 +341,9 @@ def add_logins(rows, sites, cols, blocked, https):
             rule = MS_PERSONAL
         for host in rule.targets:
             root = domain_of(host)
-            if not root or (root, user) in occupied:
+            if not root or (host, user) in hosts or (root, user) in untrusted:
+                continue
+            if name not in EXACT_TARGETS and (root, user) in occupied:
                 continue
             new = [""] * len(first)
             new[cols["URL"]] = output_address(host, https)
@@ -329,6 +353,7 @@ def add_logins(rows, sites, cols, blocked, https):
                 new[cols["Title"]] = f"{name} ({host})"
             additions.append(new)
             occupied.add((root, user))
+            hosts.add((host, user))
             counts[host] += 1
     return additions, counts, conflicts
 
@@ -342,7 +367,9 @@ def merge_rows(rows, cols, https=True, aliases=True, exclude=frozenset(), protec
         if i in exclude or not site or not password:
             skipped += 1
             continue
-        groups[site.root, row[cols["Username"]], password].append(i)
+        # 独立的目标主机保留原条目的备注与 OTP。重复转换不能先吞掉它再造一个副本。
+        separate = aliases and site.rule and site.rule.name in EXACT_TARGETS
+        groups[site.root, site.host if separate else "", row[cols["Username"]], password].append(i)
 
     merged = conflicts = 0
     blocked = set(exclude) | set(protect)
@@ -372,7 +399,7 @@ def merge_rows(rows, cols, https=True, aliases=True, exclude=frozenset(), protec
     result = [row for row in output if row is not None]
     counts, ambiguous = Counter(), 0
     if aliases:
-        additions, counts, ambiguous = add_logins(rows, sites, cols, blocked, https)
+        additions, counts, ambiguous = add_logins(rows, sites, cols, blocked, https, result)
         result.extend(additions)
     return result, merged, conflicts, skipped, counts, ambiguous
 
@@ -851,7 +878,7 @@ def main():
         return show_rules()
     if args.self_test:
         return self_test()
-    print("\n  Apple 密码  →  Samsung Pass     ·     离线转换  1.1")
+    print("\n  Apple 密码  →  Samsung Pass     ·     离线转换  1.2")
     print("  仅读取原始 CSV，不写出中间明文。\n")
     path = args.input.expanduser() if args.input else choose_input()
     if not path:
